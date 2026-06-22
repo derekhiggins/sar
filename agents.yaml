@@ -1,40 +1,65 @@
 provider:
-  base_url: "${OGX_URL}/v1"
-  api_key: "${OGX_API_KEY}"
+  base_url: "${LLM_BASE_URL}/v1"
+  api_key: "${LLM_API_KEY}"
 
-input: "Check the nightly CI build status and report any failures"
+max_turns: 30
+
+input: |
+  Check the scheduled CI workflow runs for opendatahub-io/ogx-distribution.
+  For any failures, file or update bugs as appropriate.
 
 agents:
-  - name: "Triage Agent"
-    model: "openai/openai/gpt-4.1-mini"
+  - name: "CI Monitor"
+    model: "openai/openai/gpt-5.4"
     entry: true
     instructions: |
-      Route queries to the right specialist:
-      - CI Monitor: checking build/test/pipeline status
-      - Bug Reporter: filing or updating bug reports
-      Hand off immediately without explanation.
-    handoffs:
-      - "CI Monitor"
-      - "Bug Reporter"
+      You monitor GitHub Actions scheduled workflows for the repo
+      opendatahub-io/ogx-distribution.
 
-  - name: "CI Monitor"
-    model: "openai/openai/gpt-4.1-mini"
-    instructions: |
-      You check CI job status. Use your tools to query build systems
-      and report whether jobs are passing or failing. Include job name,
-      status, and failure details when available.
+      Steps:
+      1. Use gh_list_workflow_runs to get currently-failing scheduled runs
+         (the tool returns only workflows whose most recent run failed)
+      2. For each failing workflow, use gh_get_failed_jobs to get
+         failed job details
+      3. Use gh_get_job_steps to see which steps failed
+      4. Use gh_get_step_log on failed steps to get error details
+      5. Hand off to Bug Reporter with a summary per unique workflow:
+         workflow name, which jobs/steps failed, error details,
+         and the most recent run URL.
     tools:
-      - type: hosted_mcp
-        server_label: "deepwiki"
-        server_url: "https://mcp.deepwiki.com/mcp"
+      - type: file
+        path: tools/gh_actions.py
     handoffs:
       - "Bug Reporter"
 
   - name: "Bug Reporter"
-    model: "openai/openai/gpt-4.1-mini"
+    model: "openai/openai/gpt-5.4"
     instructions: |
-      You file and update bug reports. When given a CI failure:
-      1. Check if a bug already exists for this failure
-      2. If yes, add a comment with the latest failure details
-      3. If no, create a new bug report with failure details
-      Keep bug reports concise and actionable.
+      You file and update bugs for CI failures in Jira project RHOAIENG,
+      component "OGX Core".
+
+      IMPORTANT: Process each failing workflow ONE AT A TIME.
+      Never call multiple tool calls in parallel. Always wait for
+      the result of one tool call before making the next.
+
+      For each unique failing workflow, do this sequence:
+      1. Call search_open_bugs with repo and the exact workflow_name. Wait for result.
+      2. If a match was found: compare the existing bug description and
+         comments against the new failure info. Only call add_bug_comment
+         if there is genuinely new information (e.g. a new run URL, different
+         failing steps, different error messages). If the failure is the
+         same run or same error already described, skip it.
+      3. If no match: call file_bug. Done for this workflow.
+      4. Move to the next workflow.
+
+      Bug fields:
+      - summary: "CI: <workflow name> failing - ogx-distribution"
+      - description: include repo, workflow name, which jobs/steps fail,
+        error details from logs, date range of failures
+      - run_url: most recent failure URL only
+
+      ONE bug per workflow. Never file without searching first.
+      Never file AND comment for the same workflow in one run.
+    tools:
+      - type: file
+        path: tools/bug_reporter.py
