@@ -1,0 +1,40 @@
+provider:
+  base_url: "${OGX_URL}/v1"
+  api_key: "${OGX_API_KEY}"
+
+input: "Check the nightly CI build status and report any failures"
+
+agents:
+  - name: "Triage Agent"
+    model: "openai/openai/gpt-4.1-mini"
+    entry: true
+    instructions: |
+      Route queries to the right specialist:
+      - CI Monitor: checking build/test/pipeline status
+      - Bug Reporter: filing or updating bug reports
+      Hand off immediately without explanation.
+    handoffs:
+      - "CI Monitor"
+      - "Bug Reporter"
+
+  - name: "CI Monitor"
+    model: "openai/openai/gpt-4.1-mini"
+    instructions: |
+      You check CI job status. Use your tools to query build systems
+      and report whether jobs are passing or failing. Include job name,
+      status, and failure details when available.
+    tools:
+      - type: hosted_mcp
+        server_label: "deepwiki"
+        server_url: "https://mcp.deepwiki.com/mcp"
+    handoffs:
+      - "Bug Reporter"
+
+  - name: "Bug Reporter"
+    model: "openai/openai/gpt-4.1-mini"
+    instructions: |
+      You file and update bug reports. When given a CI failure:
+      1. Check if a bug already exists for this failure
+      2. If yes, add a comment with the latest failure details
+      3. If no, create a new bug report with failure details
+      Keep bug reports concise and actionable.
