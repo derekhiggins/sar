@@ -69,6 +69,10 @@ def gh_get_step_log(repo: str, job_id: str, step_number: int, max_chars: int = 5
         capture_output=True, text=True, timeout=60,
     )
     log = result.stdout or result.stderr
+    # gh follows a 302 to Azure Blob Storage. If the pod can't reach Azure,
+    # the error looks like: Get "https://productionresultssa...": dial tcp ...
+    if log.startswith("Get "):
+        return f"Log download failed (cannot reach Azure Blob Storage from this environment): {log[:200]}"
     if not log:
         return "No log output available."
 
