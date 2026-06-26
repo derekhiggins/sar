@@ -12,6 +12,7 @@ JIRA_API_TOKEN = os.environ.get("JIRA_API_TOKEN", "")
 JIRA_PROJECT = os.environ.get("JIRA_PROJECT", "RHOAIENG")
 JIRA_COMPONENT = os.environ.get("JIRA_COMPONENT", "OGX Core")
 JIRA_TEAM_ID = os.environ.get("JIRA_TEAM_ID", "ec74d716-af36-4b3c-950f-f79213d08f71-71")
+DRY_RUN = os.environ.get("DRY_RUN", "").lower() in ("1", "true", "yes")
 
 
 def _jira_request(method, path, payload=None):
@@ -135,6 +136,9 @@ def file_bug(repo: str, summary: str, description: str, workflow_name: str, run_
     - description: Detailed description of the failure
     - workflow_name: Name of the failing workflow
     - run_url: Link to the failed run"""
+    if DRY_RUN:
+        return f"[DRY RUN] Would file bug: {summary} (workflow: {workflow_name}, run: {run_url})"
+
     adf_desc = _adf_with_link(description, run_url, "Failed run")
     payload = {
         "fields": {
@@ -158,6 +162,9 @@ def file_bug(repo: str, summary: str, description: str, workflow_name: str, run_
 @function_tool
 def add_bug_comment(bug_id: str, comment: str) -> str:
     """Add a comment to an existing bug with updated failure info."""
+    if DRY_RUN:
+        return f"[DRY RUN] Would add comment to {bug_id}: {comment[:200]}"
+
     adf_body = _text_to_adf(comment)
     data, err = _jira_request("POST", f"/issue/{bug_id}/comment", {"body": adf_body})
     if err:
